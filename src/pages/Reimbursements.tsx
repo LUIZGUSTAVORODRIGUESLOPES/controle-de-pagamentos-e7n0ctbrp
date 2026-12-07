@@ -32,6 +32,7 @@ import {
   FileCheck2,
   FileSpreadsheet,
   FileText,
+  Gift,
   Loader2,
   Pencil,
   PlusCircle,
@@ -84,6 +85,10 @@ export default function Reimbursements() {
   const [editingSalaryUser, setEditingSalaryUser] = useState<UserRecord | null>(null)
   const [salaryInput, setSalaryInput] = useState<string>('')
   const [isSavingSalary, setIsSavingSalary] = useState<boolean>(false)
+
+  // Quick Action: Gerar 13º Salário (Aba Acertos Anuais)
+  const [decimoYear, setDecimoYear] = useState<string>(String(brazilCurrent.year))
+  const [isGeneratingDecimo, setIsGeneratingDecimo] = useState<boolean>(false)
 
   // Form states - Aba 2 (Acertos Anuais)
   const [selectedUserId, setSelectedUserId] = useState<string>('')
@@ -253,7 +258,7 @@ export default function Reimbursements() {
         })
       }
 
-      // 2. Filtro de Tipo (mensal, anual)
+      // 2. Filtro de Tipo (mensal, anual, decimo)
       if (filters.type !== 'all') {
         result = result.filter((r) => r.type === filters.type)
       }
@@ -689,6 +694,71 @@ export default function Reimbursements() {
   // Backward compatibility: filteredPaidHistory aponta para paidHistoryList (já filtrada e ordenada)
   const filteredPaidHistory = paidHistoryList
 
+  // ===== 13º Salário =====
+  const decimoYearNum = parseInt(decimoYear, 10)
+  const isDecimoYearValid = !isNaN(decimoYearNum) && decimoYearNum >= 2000 && decimoYearNum <= 2100
+
+  // Alvo do 13º: executivo selecionado na Aba Anual (fallback: usuário logado)
+  const decimoTargetUser = useMemo(() => {
+    const selected = users.find((u) => u.id === selectedUserId)
+    return selected || loggedInUserRecord
+  }, [users, selectedUserId, loggedInUserRecord])
+
+  // Duplicidade: já existem registros type='decimo' deste usuário para o ano escolhido?
+  const decimoAlreadyGenerated = useMemo(() => {
+    if (!decimoTargetUser || !isDecimoYearValid) return false
+    return reimbursements.some(
+      (r) =>
+        r.type === 'decimo' && r.user === decimoTargetUser.id && r.reference_year === decimoYearNum,
+    )
+  }, [reimbursements, decimoTargetUser, decimoYearNum, isDecimoYearValid])
+
+  const decimoInstallmentLabel = (installment?: number) =>
+    Number(installment) === 2 ? '2ª Parcela' : '1ª Parcela'
+
+  // Gerar as duas parcelas do 13º com base no salário fixo do executivo
+  const handleGenerateDecimo = async () => {
+    if (!decimoTargetUser) {
+      setAnnualFormError('Selecione o Executivo / Usuário antes de gerar o 13º.')
+      return
+    }
+    if (!isDecimoYearValid) {
+      setAnnualFormError('Informe um ano de referência válido (ex.: 2026).')
+      return
+    }
+
+    try {
+      setIsGeneratingDecimo(true)
+      const salary =
+        decimoTargetUser.monthly_salary && decimoTargetUser.monthly_salary > 0
+          ? decimoTargetUser.monthly_salary
+          : loggedInMonthlySalary
+
+      await reimbursementsService.createDecimoInstallments(
+        decimoTargetUser.id,
+        decimoYearNum,
+        salary,
+      )
+
+      toast({
+        title: '13º Salário gerado com sucesso!',
+        description: `13º Salário de ${decimoYearNum} gerado: 2 parcelas de 50% — Nov e Dez (${formatBRL(salary / 2)} cada).`,
+      })
+
+      await fetchData()
+      setActiveTab('mensais')
+    } catch (err: any) {
+      console.error(err)
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao gerar 13º Salário',
+        description: err?.message || 'Não foi possível gerar as parcelas do 13º.',
+      })
+    } finally {
+      setIsGeneratingDecimo(false)
+    }
+  }
+
   return (
     <>
       <div className="space-y-6 print:hidden">
@@ -1060,13 +1130,24 @@ export default function Reimbursements() {
                                 <Badge
                                   variant="outline"
                                   className={`text-[10px] font-semibold uppercase ${
-                                    item.type === 'mensal'
-                                      ? 'bg-blue-50 text-blue-700 border-blue-200'
-                                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    item.type === 'decimo'
+                                      ? 'bg-violet-50 text-violet-700 border-violet-200'
+                                      : item.type === 'mensal'
+                                        ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                   }`}
                                 >
-                                  {item.type === 'mensal' ? 'Mensal' : 'Anual'}
+                                  {item.type === 'decimo'
+                                    ? '13º Salário'
+                                    : item.type === 'mensal'
+                                      ? 'Mensal'
+                                      : 'Anual'}
                                 </Badge>
+                                {item.type === 'decimo' && (
+                                  <span className="ml-1 inline-block px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 text-[10px] font-semibold">
+                                    {decimoInstallmentLabel(item.installment)}
+                                  </span>
+                                )}
                               </td>
 
                               <td className="p-3">
@@ -1600,6 +1681,101 @@ export default function Reimbursements() {
                     </div>
                   </CardContent>
                 </Card>
+
+                {/* Card: Gerar 13º Salário (duas parcelas de 50% — Nov e Dez) */}
+                <Card className="border-violet-200 bg-gradient-to-br from-violet-50/60 via-white to-indigo-50/40 shadow-sm overflow-hidden">
+                  <CardHeader className="border-b border-violet-100 pb-3">
+                    <div className="flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-lg bg-violet-100 text-violet-700 flex items-center justify-center shrink-0">
+                        <Gift className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <CardTitle className="text-base font-bold text-slate-900">
+                          Gerar 13º Salário
+                        </CardTitle>
+                        <CardDescription className="text-xs text-slate-500">
+                          Cria 2 parcelas de 50% do salário fixo — 1ª em Novembro e 2ª em Dezembro.
+                        </CardDescription>
+                      </div>
+                    </div>
+                  </CardHeader>
+
+                  <CardContent className="pt-4 space-y-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="decimoYear" className="text-xs font-semibold text-slate-700">
+                        Ano do 13º <span className="text-red-500">*</span>
+                      </Label>
+                      <Input
+                        id="decimoYear"
+                        type="number"
+                        min={2000}
+                        max={2100}
+                        value={decimoYear}
+                        onChange={(e) => setDecimoYear(e.target.value)}
+                        placeholder="2026"
+                        className="tabular-nums text-slate-800 text-xs"
+                        disabled={isGeneratingDecimo}
+                      />
+                      <p className="text-[11px] text-slate-500 leading-snug">
+                        Executivo: <strong>{decimoTargetUser?.name || '—'}</strong>
+                        {decimoTargetUser?.monthly_salary
+                          ? ` — Salário fixo: ${formatBRL(decimoTargetUser.monthly_salary)}`
+                          : ''}
+                        {' — Parcela: '}
+                        <strong>
+                          {formatBRL(
+                            (decimoTargetUser?.monthly_salary || loggedInMonthlySalary) / 2,
+                          )}
+                        </strong>
+                      </p>
+                    </div>
+
+                    {decimoAlreadyGenerated && isDecimoYearValid && (
+                      <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-amber-800 text-xs flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0 text-amber-500" />
+                        <span>
+                          13º de {decimoYearNum || brazilCurrent.year} já gerado para{' '}
+                          {decimoTargetUser?.name || 'este executivo'} — não é possível gerar em
+                          duplicidade.
+                        </span>
+                      </div>
+                    )}
+
+                    <Button
+                      type="button"
+                      onClick={handleGenerateDecimo}
+                      disabled={
+                        isGeneratingDecimo ||
+                        decimoAlreadyGenerated ||
+                        !decimoTargetUser ||
+                        !isDecimoYearValid ||
+                        users.length === 0
+                      }
+                      className={`w-full font-semibold py-2.5 shadow-sm active:scale-[0.98] transition-transform ${
+                        decimoAlreadyGenerated
+                          ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed hover:bg-slate-100'
+                          : 'bg-violet-600 hover:bg-violet-700 text-white'
+                      }`}
+                    >
+                      {isGeneratingDecimo ? (
+                        <>
+                          <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                          Gerando 13º...
+                        </>
+                      ) : decimoAlreadyGenerated ? (
+                        <>
+                          <CheckCircle2 className="w-4 h-4 mr-2 text-violet-600" />
+                          13º de {decimoYearNum || brazilCurrent.year} já gerado
+                        </>
+                      ) : (
+                        <>
+                          <Gift className="w-4 h-4 mr-1.5" />
+                          Gerar 13º Salário ({decimoYearNum || brazilCurrent.year})
+                        </>
+                      )}
+                    </Button>
+                  </CardContent>
+                </Card>
               </div>
             </div>
           </TabsContent>
@@ -1739,13 +1915,24 @@ export default function Reimbursements() {
                                 <Badge
                                   variant="outline"
                                   className={`text-[10px] font-semibold uppercase ${
-                                    isMensal
-                                      ? 'bg-blue-50 text-blue-700 border-blue-200'
-                                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    item.type === 'decimo'
+                                      ? 'bg-violet-50 text-violet-700 border-violet-200'
+                                      : isMensal
+                                        ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                   }`}
                                 >
-                                  {isMensal ? 'Mensal' : 'Anual'}
+                                  {item.type === 'decimo'
+                                    ? '13º Salário'
+                                    : isMensal
+                                      ? 'Mensal'
+                                      : 'Anual'}
                                 </Badge>
+                                {item.type === 'decimo' && (
+                                  <span className="ml-1 inline-block px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 text-[10px] font-semibold">
+                                    {decimoInstallmentLabel(item.installment)}
+                                  </span>
+                                )}
                               </td>
 
                               <td className="p-3 font-bold text-slate-900 whitespace-nowrap">
@@ -2169,13 +2356,19 @@ export default function Reimbursements() {
                 </p>
               </div>
               <div className="text-right">
-                <span className="inline-block px-3 py-1 rounded-full text-xs font-bold border border-slate-300 bg-slate-50">
+                <span className="inline-block px-3 py-1 rounded-full text-xs font-bold border bg-slate-50 border-slate-300">
                   {formatPeriodDisplay(
                     receiptRecord.reference_period,
                     receiptRecord.reference_year,
                     receiptRecord.type,
                   )}
                 </span>
+                {receiptRecord.type === 'decimo' && (
+                  <p className="text-xs font-bold text-slate-900 mt-2 uppercase">
+                    13º Salário — {decimoInstallmentLabel(receiptRecord.installment)} — Ano{' '}
+                    {receiptRecord.reference_year ?? ''}
+                  </p>
+                )}
                 <p className="text-[11px] text-slate-400 mt-1">
                   Emissão: {new Date().toLocaleDateString('pt-BR')}
                 </p>
@@ -2199,7 +2392,11 @@ export default function Reimbursements() {
               <div>
                 <span className="text-slate-500 block font-medium">Tipo de Reembolso:</span>
                 <span className="text-slate-900 font-bold uppercase">
-                  {receiptRecord.type === 'mensal' ? 'Lançamento Mensal' : 'Acerto Anual'}
+                  {receiptRecord.type === 'decimo'
+                    ? `13º Salário — ${decimoInstallmentLabel(receiptRecord.installment)} — Ano ${receiptRecord.reference_year ?? ''}`
+                    : receiptRecord.type === 'mensal'
+                      ? 'Lançamento Mensal'
+                      : 'Acerto Anual'}
                 </span>
               </div>
               <div>
