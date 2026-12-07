@@ -56,6 +56,7 @@ export function EditReimbursementModal({
   // Form fields
   const [selectedUser, setSelectedUser] = useState<string>('')
   const [type, setType] = useState<ReimbursementType>('mensal')
+  const [installment, setInstallment] = useState<number>(1)
   const [referencePeriod, setReferencePeriod] = useState<string>('')
   const [referenceYear, setReferenceYear] = useState<string>('')
   const [baseSalaryInput, setBaseSalaryInput] = useState<string>('')
@@ -93,6 +94,7 @@ export function EditReimbursementModal({
     if (record) {
       setSelectedUser(record.user || '')
       setType(record.type || 'mensal')
+      setInstallment(record.type === 'decimo' ? (Number(record.installment) === 2 ? 2 : 1) : 1)
       setReferencePeriod(record.reference_period || '')
       setReferenceYear(
         record.reference_year
@@ -260,6 +262,7 @@ export function EditReimbursementModal({
     const payload: ReimbursementUpdateInput = {
       user: selectedUser || undefined,
       type,
+      installment: type === 'decimo' ? installment : undefined,
       reference_period: finalPeriod,
       reference_year: finalYear,
       base_salary: numericBaseSalary,
@@ -365,10 +368,68 @@ export function EditReimbursementModal({
                   <SelectItem value="anual" className="text-xs">
                     Anual (Acerto / Dissídio / 13º / Férias)
                   </SelectItem>
+                  <SelectItem value="decimo" className="text-xs">
+                    13º Salário (Nov + Dez, 50% cada)
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>
           </div>
+
+          {/* Linha 1b: Parcela do 13º (apenas tipo decimo) */}
+          {type === 'decimo' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="editInstallment" className="text-xs font-semibold text-slate-700">
+                  Parcela do 13º <span className="text-red-500">*</span>
+                </Label>
+                <Select
+                  value={String(installment)}
+                  onValueChange={(val) => {
+                    const num = Number(val) === 2 ? 2 : 1
+                    setInstallment(num)
+                    const yr = parseInt(referenceYear, 10) || new Date().getFullYear()
+                    setReferencePeriod(`${yr}-${num === 2 ? '12' : '11'}`)
+                  }}
+                  disabled={isSaving}
+                >
+                  <SelectTrigger id="editInstallment" className="text-xs">
+                    <SelectValue placeholder="Parcela" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1" className="text-xs">
+                      1ª Parcela (Novembro)
+                    </SelectItem>
+                    <SelectItem value="2" className="text-xs">
+                      2ª Parcela (Dezembro)
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-slate-500 leading-snug">
+                  Competência ajustada automaticamente: 1ª = Nov, 2ª = Dez do ano de referência.
+                </p>
+              </div>
+              <div className="flex items-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="text-xs h-9 w-full"
+                  onClick={() =>
+                    setTotalAmountInput(
+                      (numericBaseSalary / 2).toLocaleString('pt-BR', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      }),
+                    )
+                  }
+                >
+                  <Calculator className="w-3.5 h-3.5 mr-1 text-emerald-600" />
+                  Usar 50% do Salário Base ({formatBRL(numericBaseSalary / 2)})
+                </Button>
+              </div>
+            </div>
+          )}
 
           {/* Linha 2: Competência (Período / Ano) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
