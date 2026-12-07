@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-08T18:33:24.975Z",
+  "generatedAt": "2026-12-07T12:47:26.521Z",
   "collections": [
     {
       "name": "users",
@@ -137,7 +137,7 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["mensal", "anual"]
+          "selectValues": ["mensal", "anual", "decimo"]
         },
         {
           "name": "amount_paid",
@@ -160,6 +160,12 @@
         {
           "name": "payment_date",
           "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "installment",
+          "type": "number",
           "required": false,
           "system": false
         }
