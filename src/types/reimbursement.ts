@@ -11,13 +11,14 @@ export interface UserRecord {
 }
 
 export type ReimbursementStatus = 'pending' | 'partial' | 'paid'
-export type ReimbursementType = 'mensal' | 'anual'
+export type ReimbursementType = 'mensal' | 'anual' | 'decimo'
 
 export interface ReimbursementRecord extends RecordModel {
   user: string
   reference_period?: string
   reference_year?: number
   type?: ReimbursementType
+  installment?: number
   base_salary?: number
   includes_terco?: boolean
   includes_abono?: boolean
@@ -62,6 +63,7 @@ export interface ReimbursementUpdateInput {
   reference_period?: string
   reference_year?: number
   type?: ReimbursementType
+  installment?: number
   base_salary?: number
   includes_terco?: boolean
   includes_abono?: boolean

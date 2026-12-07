@@ -156,6 +156,47 @@ export const reimbursementsService = {
   },
 
   /**
+   * Cria as duas parcelas do 13º salário (50% cada) para um usuário e ano:
+   * 1ª parcela em Novembro (YYYY-11) e 2ª em Dezembro (YYYY-12),
+   * ambas pendentes, com base_salary = salário mensal.
+   */
+  async createDecimoInstallments(
+    userId: string,
+    year: number,
+    monthlySalary: number,
+  ): Promise<ReimbursementRecord[]> {
+    const baseSalary = Math.round((Number(monthlySalary) + Number.EPSILON) * 100) / 100
+    const installmentAmount = Math.round((baseSalary / 2 + Number.EPSILON) * 100) / 100
+
+    const created: ReimbursementRecord[] = []
+    for (const installment of [1, 2] as const) {
+      const record = await pb.collection('reimbursements').create<ReimbursementRecord>(
+        {
+          user: userId,
+          reference_year: year,
+          reference_period: `${year}-${installment === 1 ? '11' : '12'}`,
+          type: 'decimo',
+          installment,
+          base_salary: baseSalary,
+          includes_terco: false,
+          includes_abono: false,
+          vacation_days: 0,
+          dissidio_amount: 0,
+          total_amount: installmentAmount,
+          amount_paid: 0,
+          status: 'pending',
+        },
+        {
+          expand: 'user',
+        },
+      )
+      created.push(record)
+    }
+
+    return created
+  },
+
+  /**
    * Backward-compatibility alias for createAnnual
    */
   async create(input: ReimbursementAnnualInput): Promise<ReimbursementRecord> {

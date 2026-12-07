@@ -1,4 +1,4 @@
-import type { ReimbursementRecord } from '@/types/reimbursement'
+import type { ReimbursementRecord, ReimbursementType } from '@/types/reimbursement'
 import { formatDatePtBR } from '@/lib/calculator'
 
 export function getCurrentBrazilPeriod(): {
@@ -47,7 +47,7 @@ export function getCurrentBrazilPeriod(): {
 export function formatPeriodDisplay(
   period?: string,
   year?: number,
-  type?: 'mensal' | 'anual',
+  type?: ReimbursementType,
 ): string {
   if (period) {
     if (period.includes('-')) {
@@ -95,7 +95,9 @@ export function exportReimbursementsToCsv(
     'Data de Criação',
     'Data_Quitacao',
     'Tipo',
-    'Período / Ano',
+    'Parcela',
+    'Ano',
+    'Período',
     'Executivo / Usuário',
     'E-mail',
     'Salário Base (R$)',
@@ -110,12 +112,15 @@ export function exportReimbursementsToCsv(
     'Valor Pago (R$)',
     'Saldo a Receber (R$)',
     'Status',
+    'Memória de Cálculo',
   ]
 
   const rows = records.map((r) => {
     const dataCriacao = formatDatePtBR(r.created)
     const dataQuitacao = r.payment_date ? formatDatePtBR(r.payment_date) : '-'
-    const tipo = r.type === 'mensal' ? 'Mensal' : 'Anual'
+    const tipo = r.type === 'decimo' ? '13º Salário' : r.type === 'mensal' ? 'Mensal' : 'Anual'
+    const parcela = r.type === 'decimo' ? (Number(r.installment) === 2 ? '2ª' : '1ª') : '-'
+    const ano = r.reference_year ? String(r.reference_year) : '-'
     const periodo = r.reference_period || (r.reference_year ? String(r.reference_year) : '-')
     const usuario = r.expand?.user?.name || 'Executivo'
     const email = r.expand?.user?.email || '-'
@@ -162,25 +167,40 @@ export function exportReimbursementsToCsv(
     const status =
       r.status === 'paid' ? 'Pago' : r.status === 'partial' ? 'Pagamento Parcial' : 'Pendente'
 
+    // Para 13º, colunas de férias/abono/dissídio não se aplicam
+    const isDecimo = r.type === 'decimo'
+    const feriasCols = isDecimo
+      ? ['-', '-', '-', '-', '-', '-']
+      : [diasFeriasStr, valorFeriasStr, tercoFeriasStr, abonoStr, valorAbonoStr, tercoAbonoStr]
+    const dissidioStr = isDecimo ? '-' : dissidio
+
+    // Memória de cálculo por tipo de lançamento
+    const memoria = isDecimo
+      ? 'Parcela = Salário Base ÷ 2 (50%)'
+      : r.type === 'anual'
+        ? `Férias: (${salarioBase} ÷ 30) × ${diasFeriasStr} + 1/3${
+            abonoSim ? ' + Abono: (Salário ÷ 30) × 10 + 1/3' : ''
+          }${Number(r.dissidio_amount || 0) > 0 ? ' + Dissídio' : ''}`
+        : 'Salário Mensal'
+    const memoriaStr = memoria.replace(/\r?\n/g, ' ')
+
     return [
       escapeCsvField(dataCriacao),
       escapeCsvField(dataQuitacao),
       escapeCsvField(tipo),
+      escapeCsvField(parcela),
+      escapeCsvField(ano),
       escapeCsvField(periodo),
       escapeCsvField(usuario),
       escapeCsvField(email),
       escapeCsvField(salarioBase),
-      escapeCsvField(diasFeriasStr),
-      escapeCsvField(valorFeriasStr),
-      escapeCsvField(tercoFeriasStr),
-      escapeCsvField(abonoStr),
-      escapeCsvField(valorAbonoStr),
-      escapeCsvField(tercoAbonoStr),
-      escapeCsvField(dissidio),
+      ...feriasCols.map((v) => escapeCsvField(v)),
+      escapeCsvField(dissidioStr),
       escapeCsvField(total),
       escapeCsvField(pago),
       escapeCsvField(saldo),
       escapeCsvField(status),
+      escapeCsvField(memoriaStr),
     ].join(';')
   })
 

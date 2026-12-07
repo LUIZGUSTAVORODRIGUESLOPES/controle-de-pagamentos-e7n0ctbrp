@@ -152,6 +152,9 @@ export function ReimbursementFilterBar({
                   <SelectItem value="anual" className="text-xs">
                     Anual
                   </SelectItem>
+                  <SelectItem value="decimo" className="text-xs">
+                    13º Salário
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>
